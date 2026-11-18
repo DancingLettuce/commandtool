@@ -19,7 +19,8 @@ import csv
 import smtplib
 from email.message import EmailMessage
 
-
+import warnings
+warnings.filterwarnings("ignore", category=FutureWarning, module="google.api_core")  
 
 def init_argparse():
     parser = argparse.ArgumentParser()
@@ -140,7 +141,8 @@ ALLOWED_COMMANDS={
     "g=delete groups) eg poabusg",
     "syncalldirectoryusers":"",
     "logoutstaleusers":"",
-    "deleteoauthstaleusers":"options s=suspended only"
+    "deleteoauthstaleusers":"options s=suspended only",
+    "deviceusers":"Google device users",
     }
   
 ARGS, ARBITRARY_ARGS = init_argparse()
@@ -356,6 +358,15 @@ def transcribe_mp3():
         print(f"Error: Insufficient permissions to rename '{file_to_transcribe}'.")
     except Exception as e:
         print(f"ERROR renaming {file_to_transcribe} to {new_filename} {e}")   
+
+def deviceusers():
+    
+    gh = lib_googlehandler.GoogleService(delegated_email=CONFIG.get('ADMIN_EMAIL',''), 
+                service_account_file=CONFIG.get('SERVICE_ACCOUNT_FILE',''),
+        )
+    svc = gh.get_serviceaccount_service(api_servicename='cloudidentity', 
+                                                api_version='v1')  
+    gh.list_device_user(service=svc) 
 
 def approve_deviceuser(delegated_email, service_account_file):
     gh = lib_googlehandler.GoogleService(
@@ -988,6 +999,9 @@ def main():
         approve_deviceuser(
                 delegated_email=CONFIG['ADMIN_EMAIL'],
                 service_account_file=CONFIG['SERVICE_ACCOUNT_FILE'],)
+    elif args_command == 'deviceusers':
+        deviceusers()
+
     elif args_command == 'delete_device':
         delete_devices( 
             delegated_email=CONFIG['ADMIN_EMAIL'],

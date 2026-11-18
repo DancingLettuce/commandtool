@@ -2,8 +2,7 @@
 
 from dataclasses import dataclass, field
 from functools import cached_property
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, date, timedelta
 import io 
 import os
 import shutil
@@ -366,12 +365,108 @@ class GoogleService():
             except Exception as e:
                 print(f"FAILED UPLOAD: {e}")
         print(f"\nVault {export_name} Shared in https://drive.google.com/drive/u/9/folders/{drive_folder_id}")
+
+    def delete_device_user(self,service, name):
+        max_retries = 3
+        retry_attempt = 0
+        while retry_attempt < max_retries:
+            try:
+                return service.devices().deviceUsers().delete(name=name).execute()
+                break  
+            except HttpError as e:
+                if e.resp.status in [503, 429, 500, 502, 504]:
+                    retry_attempt += 1
+                    time.sleep(2)
+                else:
+                    print(f"HTTP Error : {e.resp.status} - {e}")
+                    return False
+            except Exception as e:
+                print(f"Unknown Error : {e}")
+                return False
+            
+        
+    
+    def list_device_user(self, service):
+        max_retries = 3
+        retry_attempt = 0
+        page_token = None
+        page_count = 0
+        total_processed = 0
+        past_date = date.today() - timedelta(days=28)
+        days28 = past_date.strftime(r"%Y-%m-%d")
+        past_date = date.today() - timedelta(days=90)
+        days90 = past_date.strftime(r"%Y-%m-%d")
+        filter_query = past_date.strftime(r"sync:..%Y-%m-%dT00:00:00")
+        #f"sync:..2026-07-01T00:00:00"
+         # 4. Pagination Loop  
+        total_deviceusers = 0
+        mostrecentsync = None
+        pages_in_chunk = 0 
+        total_deleted=0
+        total_nosyncdate=0
+        
+        print(f"Filter {filter_query} days28={days28} days90={days90}")  
+        while True:
+            page_count += 1
+            pages_in_chunk += 1
+            response = None
+            while retry_attempt < max_retries:
+                try:
+                    response = service.devices().deviceUsers().list(
+                        parent='devices/-',
+                        pageSize=20,  # deviceUsers API max is usually 20
+                        filter=filter_query,
+                        orderBy='last_sync_time',  # Ascending order (forward time)
+                        pageToken=page_token
+                    ).execute()
+                    break  
+                except HttpError as e:
+                    if e.resp.status in [503, 429, 500, 502, 504]:
+                        retry_attempt += 1
+                        time.sleep(2)
+                    else:
+                        print(f"HTTP Error : {e.resp.status} - {e}")
+                        return False
+                except Exception as e:
+                    print(f"Unknown Error : {e}")
+                    return False
+            deviceusers = response.get('deviceUsers', [])
+            if not deviceusers:
+                print("No device users found.")
+            for deviceuser in deviceusers:
+                total_deviceusers +=1
+                if deviceuser.get('lastSyncTime',None) is None:
+                    total_nosyncdate +=1
+                    if deviceuser.get('firstSyncTime','') < days28:
+                        total_deleted +=1
+                        self.delete_device_user(service, deviceuser.get('name'))
+                        print(f"**{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }]")
+                    else:
+                        print(f"OK{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }]")
+                else:
+                    if deviceuser.get('lastSyncTime','') < days90:
+                        total_deleted +=1
+                        self.delete_device_user(service, deviceuser.get('name'))
+                        print(f"**{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }]")
+                    else:
+                        print(f"!!WARNING!!{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }]")
+                if total_deviceusers % 20 == 0:
+                    print(f"Total deleted: {total_deleted}\n"
+                          f"Total no sync date: {total_nosyncdate}\n"
+                          f"Total processed = {total_deviceusers}\n"
+                          f"total pages = {page_count}\n"
+                          f"Filter {filter_query} days28={days28} days90={days90}")   
+            page_token = response.get('nextPageToken')  
+            if not page_token:
+                break
+        return False
+
+
     def evaluate_and_approve_device_user(self, service, device_user_name):
         """
         Evaluates business logic for a specific device user before approving them.
         Returns True if successfully approved, False if an error occurred or logic blocked it.
-        """
-        
+        """ 
         max_retries = 3
         retry_attempt = 0
         
