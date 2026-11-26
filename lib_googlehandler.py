@@ -384,8 +384,6 @@ class GoogleService():
                 print(f"Unknown Error : {e}")
                 return False
             
-        
-    
     def list_device_user(self, service):
         max_retries = 3
         retry_attempt = 0
@@ -460,7 +458,6 @@ class GoogleService():
             if not page_token:
                 break
         return False
-
 
     def evaluate_and_approve_device_user(self, service, device_user_name):
         """

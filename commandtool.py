@@ -140,6 +140,7 @@ ALLOWED_COMMANDS={
     "r=reset sign in,u=unsuspend,s=suspend " +
     "g=delete groups) eg poabusg",
     "syncalldirectoryusers":"",
+    "logoutdirectoryusers":"API-based sign out of users inactive >= 90 days (param1=days)",
     "logoutstaleusers":"",
     "deleteoauthstaleusers":"options s=suspended only",
     "deviceusers":"Google device users",
@@ -682,6 +683,113 @@ def sync_all_directory_users(delegated_email, service_account_file):
         cursor.execute(SQL)   
 
     print(f"Sync complete! Total Users Processed: {total_processed}")
+
+def logout_directory_users(delegated_email, service_account_file, days_stale=90):
+    """
+    Fetches users via the Directory API, filters active accounts where last login
+    was >= days_stale days ago (or never logged in and created >= days_stale days ago),
+    and signs them out via service.users().signOut().
+    """
+    from googleapiclient.errors import HttpError
+    import time
+    from datetime import datetime, timezone, timedelta
+
+    gh = lib_googlehandler.GoogleService(
+        delegated_email=delegated_email,
+        service_account_file=service_account_file,
+    )
+    service = gh.get_serviceaccount_admin
+
+    cutoff_date = datetime.now(timezone.utc) - timedelta(days=days_stale)
+    print(f"Starting API-based stale user logout. Cutoff date: {cutoff_date.strftime('%Y-%m-%d')} (>= {days_stale} days)")
+
+    page_token = None
+    page_count = 0
+    total_scanned = 0
+    matched_count = 0
+    success_count = 0
+    error_count = 0
+
+    while True:
+        page_count += 1
+        response = None
+        max_retries = 5
+        retry_attempt = 0
+
+        while retry_attempt < max_retries:
+            try:
+                response = service.users().list(
+                    customer='my_customer',
+                    query='isSuspended=false isArchived=false',
+                    maxResults=500,
+                    pageToken=page_token
+                ).execute()
+                break
+            except HttpError as e:
+                if e.resp.status in [503, 429, 500, 502, 504]:
+                    retry_attempt += 1
+                    print(f"[{e.resp.status}] Google backend busy. Sleeping 15s (Attempt {retry_attempt}/{max_retries})...")
+                    time.sleep(15)
+                else:
+                    print(f"CRITICAL HTTP ERROR on page {page_count}: {e}")
+                    raise e
+            except Exception as e:
+                print(f"CRITICAL UNKNOWN ERROR on page {page_count}: {e}")
+                raise e
+
+        if not response:
+            print(f"Failed to fetch page {page_count}. Aborting.")
+            break
+
+        users_on_page = response.get('users', [])
+        total_scanned += len(users_on_page)
+
+        for u in users_on_page:
+            email = u.get('primaryEmail')
+            if not email:
+                continue
+
+            created_str = u.get('creationTime')
+            login_str = u.get('lastLoginTime')
+
+            parsed_created = datetime.fromisoformat(created_str.replace('Z', '+00:00')) if created_str else None
+            parsed_login = datetime.fromisoformat(login_str.replace('Z', '+00:00')) if login_str else None
+
+            is_stale = False
+            if parsed_login:
+                if parsed_login <= cutoff_date:
+                    is_stale = True
+            elif parsed_created and parsed_created <= cutoff_date:
+                is_stale = True
+
+            if not is_stale:
+                continue
+
+            matched_count += 1
+            signout_retries = 3
+            for attempt in range(signout_retries):
+                try:
+                    service.users().signOut(userKey=email).execute()
+                    success_count += 1
+                    print(f"[{matched_count}] Signed out {email} (Last login: {login_str or 'Never'})")
+                    break
+                except HttpError as e:
+                    if e.resp.status in [503, 429, 500, 502, 504]:
+                        time.sleep(2)
+                    else:
+                        error_count += 1
+                        print(f"HTTP Error signing out {email}: {e.resp.status} - {e}")
+                        break
+                except Exception as e:
+                    error_count += 1
+                    print(f"Unknown Error signing out {email}: {e}")
+                    break
+
+        page_token = response.get('nextPageToken')
+        if not page_token:
+            break
+
+    print(f"\nSign-out summary: Scanned={total_scanned}, Stale matched={matched_count}, Signed out={success_count}, Errors={error_count}")
     
 def logout_stale_users(delegated_email, service_account_file, days_stale=60):
     """
@@ -1450,6 +1558,13 @@ def main():
     elif args_command == "syncalldirectoryusers":
         sync_all_directory_users(delegated_email=CONFIG.get('ADMIN_EMAIL',''), 
                     service_account_file=CONFIG.get('SERVICE_ACCOUNT_FILE','') )
+    elif args_command == "logoutdirectoryusers":
+        days = int(args_param1) if args_param1 and args_param1.isdigit() else 90
+        logout_directory_users(
+            delegated_email=CONFIG.get('ADMIN_EMAIL', ''),
+            service_account_file=CONFIG.get('SERVICE_ACCOUNT_FILE', ''),
+            days_stale=days
+        )
 
     elif args_command == "logoutstaleusers":        
         logout_stale_users(delegated_email=CONFIG.get('ADMIN_EMAIL',''), 
