@@ -47,8 +47,18 @@ from sqlalchemy import insert
 import lib_sqlhandler
 from sqlalchemy import delete
 import sqlhandler_models as models
+ 
 
-
+def parse_gcp_timestamp(ts_string):
+    """Safely parse GCP's ISO 8601 timestamp string."""
+    if not ts_string:
+        return None
+    try:
+        # fromisoformat handles the timezone offset correctly
+        return datetime.fromisoformat(ts_string)
+    except (ValueError, TypeError):
+        return None
+                        
 @dataclass
 class GoogleService():
     delegated_email: str=""
@@ -209,6 +219,89 @@ class GoogleService():
             size /= 1024.0
             
         return f"{size:.2f} PB"
+   
+    def get_google_devices(self, sqlh=None): 
+        sqlh.truncate_table('gwa_googledevice')
+        current_time = datetime.now(timezone.utc)
+        one_week_ago = datetime.now() - timedelta(days=7)
+        # 3. Build the filter query
+        filter_query = f"sync:{one_week_ago.strftime('%Y-%m-%dT%H:%M:%S')}..{current_time.strftime('%Y-%m-%dT%H:%M:%S')}" 
+        print(filter_query) 
+        service = self.get_serviceaccount_service(api_servicename='cloudidentity', 
+                                                        api_version='v1')
+        max_retries = 3  
+        total_devices = 0
+        mostrecentsync = None
+
+        page_token = None
+        pages_in_chunk = 0 
+        page_count = 0  
+        retry_attempt = 0 
+        items_bulkinsert = []
+        with Session(sqlh.engine) as session:
+            while True:
+                page_count += 1
+                pages_in_chunk += 1
+                response = None
+                while retry_attempt < max_retries:
+                    try:
+                        response = service.devices().list(
+                            pageSize=500,  # deviceUsers API max is usually 20
+                            filter=filter_query,
+                            orderBy='last_sync_time',  # Ascending order (forward time)
+                            pageToken=page_token
+                        ).execute()
+                        break  
+                    except HttpError as e:
+                        if e.resp.status in [503, 429, 500, 502, 504]:
+                            retry_attempt += 1
+                            time.sleep(2)
+                        else:
+                            print(f"HTTP Error : {e.resp.status} - {e}")
+                            return False
+                    except Exception as e:
+                        print(f"Unknown Error : {e}")
+                        return False
+                devices = response.get('devices', [])
+                if not devices:
+                    print("No device users found.")
+                for device in devices:
+                    total_devices +=1
+                    items_bulkinsert.append({
+                        'device_name':device.get('name'),
+                        'serial_number':device.get('serialNumber'),
+                        'last_sync_time':parse_gcp_timestamp(device.get('lastSyncTime',None)) ,
+                        'owner_type':device.get('ownerType'),
+                        'model':device.get('model'),
+                        'hostname':device.get('hostname'),  
+                        'device_id':device.get('deviceId'),
+                        'device_type':device.get('deviceType'),  
+                        'create_time':parse_gcp_timestamp(device.get('createTime')),
+                        'management_state':device.get('managementState'),
+                        'os_version':device.get('osVersion'), }
+                    )
+                    if total_devices % 500  == 0:
+                        if items_bulkinsert:
+                            session.execute(insert(models.GwGoogleDevice),
+                                            items_bulkinsert)
+                            session.commit()
+                            items_bulkinsert = []
+                            print(f"Inserted Total devices: {total_devices}")
+                    if total_devices % 500  == 0: 
+                        print(f"{device.get('lastSyncTime',None) }\n"  
+                                f"Total devices: {total_devices}\n"
+                                f"total pages = {page_count}\n"
+                                f"Filter {filter_query} ")   
+                page_token = response.get('nextPageToken')  
+                if not page_token:
+                    break
+        if items_bulkinsert:
+            session.execute(insert(models.GwGoogleDevice),
+                            items_bulkinsert)
+            session.commit()
+            items_bulkinsert = []
+            print(f"Cleanup Inserted Total devices: {total_devices}")
+        return False
 
     def upload_file_todrive(self,local_filename:str):
         print(f"Preparing Google Drive folder as {self.drive_owner_email}...")
@@ -383,7 +476,7 @@ class GoogleService():
             except Exception as e:
                 print(f"Unknown Error : {e}")
                 return False
-            
+      
     def list_device_user(self, service):
         max_retries = 3
         retry_attempt = 0

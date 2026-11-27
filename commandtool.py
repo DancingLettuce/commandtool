@@ -144,6 +144,7 @@ ALLOWED_COMMANDS={
     "logoutstaleusers":"",
     "deleteoauthstaleusers":"options s=suspended only",
     "deviceusers":"Google device users",
+    "get_googledevice": "Get Google Devices, insert into DB"
     }
   
 ARGS, ARBITRARY_ARGS = init_argparse()
@@ -189,6 +190,7 @@ try:
     import_lib_googlehandler = True
 except Exception as e:
     import_lib_googlehandler = False
+    raise e  
     print(f"WARNING: Can not import lib_googlehandler {e}")
 
 try:
@@ -684,7 +686,7 @@ def sync_all_directory_users(delegated_email, service_account_file):
 
     print(f"Sync complete! Total Users Processed: {total_processed}")
 
-def logout_directory_users(delegated_email, service_account_file, days_stale=90):
+def logout_directory_users(delegated_email, service_account_file, days_stale=30):
     """
     Fetches users via the Directory API, filters active accounts where last login
     was >= days_stale days ago (or never logged in and created >= days_stale days ago),
@@ -709,7 +711,7 @@ def logout_directory_users(delegated_email, service_account_file, days_stale=90)
     matched_count = 0
     success_count = 0
     error_count = 0
-
+    # https://developers.google.com/workspace/admin/directory/reference/rest/v1/users
     while True:
         page_count += 1
         response = None
@@ -751,6 +753,7 @@ def logout_directory_users(delegated_email, service_account_file, days_stale=90)
 
             created_str = u.get('creationTime')
             login_str = u.get('lastLoginTime')
+            ou = u.get('orgUnitPath','orgunit-notfound')
 
             parsed_created = datetime.fromisoformat(created_str.replace('Z', '+00:00')) if created_str else None
             parsed_login = datetime.fromisoformat(login_str.replace('Z', '+00:00')) if login_str else None
@@ -771,7 +774,7 @@ def logout_directory_users(delegated_email, service_account_file, days_stale=90)
                 try:
                     service.users().signOut(userKey=email).execute()
                     success_count += 1
-                    print(f"[{matched_count}] Signed out {email} (Last login: {login_str or 'Never'})")
+                    print(f"[{matched_count}/{total_scanned}] Signed out {email} (Last login: {login_str or 'Never'}) {ou}")  
                     break
                 except HttpError as e:
                     if e.resp.status in [503, 429, 500, 502, 504]:
@@ -1506,6 +1509,21 @@ def main():
         sendmail(subject=f"Security Reset {tdiff.start_time_str}", 
                          body=f"Security reset {account_emails} \n {mailbody}",
                          scriptlog=scriptlog)
+    elif args_command == "get_googledevice":
+        gh = lib_googlehandler.GoogleService(
+                        delegated_email=CONFIG.get('ADMIN_EMAIL',""),
+                        service_account_file=CONFIG.get('SERVICE_ACCOUNT_FILE',""),
+                        )
+        sqlh = lib_sqlhandler.SqlAService(
+                                    cloud_cmdb_database_name=CONFIG.get('CLOUD_CMDB_DATABASE_NAME',''), 
+                                    cloud_cmdb_database_host=CONFIG.get('CLOUD_CMDB_DATABASE_HOST',''),
+                                    cloud_cmdb_database_user=CONFIG.get('CLOUD_CMDB_DATABASE_USER',''),
+                                    cloud_cmdb_database_password=CONFIG.get('CLOUD_CMDB_DATABASE_PASSWORD',''),
+                                    cloud_cmdb_database_driver=CONFIG.get('CLOUD_CMDB_DATABASE_DRIVER',''),
+                                )
+        gh.get_google_devices(sqlh=sqlh)
+
+        
     elif args_command == "accountreset":
         #userlist,options 
         # (p=reset pw, o=move ou, a=delete oauth,b=reset backup codes,u=unsuspend/unarchive) 
@@ -1559,7 +1577,7 @@ def main():
         sync_all_directory_users(delegated_email=CONFIG.get('ADMIN_EMAIL',''), 
                     service_account_file=CONFIG.get('SERVICE_ACCOUNT_FILE','') )
     elif args_command == "logoutdirectoryusers":
-        days = int(args_param1) if args_param1 and args_param1.isdigit() else 90
+        days = int(args_param1) if args_param1 and args_param1.isdigit() else 30  
         logout_directory_users(
             delegated_email=CONFIG.get('ADMIN_EMAIL', ''),
             service_account_file=CONFIG.get('SERVICE_ACCOUNT_FILE', ''),
@@ -1587,6 +1605,7 @@ def main():
     scriptlog.print_log_file(f"Current user {current_user}")
     scriptlog.print_summary()  
     #sendmail(f"mailtest {tdiff.start_time_str}", "mail body")
+
 
     print(f"Started:{tdiff.start_time_str} Total Duration: {tdiff.convert_timediff()}")
     tdiff = helperlib.TimeDiff()

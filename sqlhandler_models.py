@@ -192,7 +192,6 @@ class CcmGoogleInstanceStaging(Base):
     tags_json: Mapped[Optional[dict]] = mapped_column(JSON)
     project_id: Mapped[Optional[str]] = mapped_column(String(250), server_default="")
 
-
 class CcmGoogleInstanceNetwork(Base):
     __tablename__ = "ccm_googleinstance_network"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -296,7 +295,6 @@ class CcmTenableStaging(Base):
     host_scan_schedule_id : Mapped[Optional[str]] = mapped_column(String(50), server_default="")
     host_scan_id : Mapped[Optional[str]] = mapped_column(String(50), server_default="")
 
-
 class CcmDnsZoneStaging(Base):
     __tablename__ = "ccm_dnszone_staging"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -369,7 +367,6 @@ class CcmDnsZone(Base):
     countflag: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
     modified: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
     
-
 class CmiEventLog(Base):
     __tablename__ = "cmi_eventlog"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -393,4 +390,29 @@ class CmiEventLog(Base):
     configurationitem_id: Mapped[int] = mapped_column(BigInteger)
     ci_description: Mapped[Optional[str]] = mapped_column(String(250), server_default="")
     ci_statuslabel: Mapped[Optional[str]] = mapped_column(String(1000), server_default="")
+
+class GwGoogleDevice(Base):
+    __tablename__ = "gwa_googledevice"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_on: Mapped[Optional[datetime]] = mapped_column(
+        DATETIMEOFFSET, server_default=text("getdate()")
+    )
+    device_name: Mapped[Optional[str]] = mapped_column(String(250), server_default="")
+    # E.g., 'CHROME_OS', 'WINDOWS', 'MAC_OS'
+    device_type: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    serial_number: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    asset_tag: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    last_sync_time: Mapped[Optional[datetime]] = mapped_column( DATETIMEOFFSET, server_default=text("getdate()") ) 
+    owner_type: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    model: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    management_state: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    device_id: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    hostname: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    create_time: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    os_version: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    calc_hostname: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    
+    # Store the entire Google API dictionary here so you can extract anything in SQL!
+    raw_json: Mapped[Optional[dict]] = mapped_column(JSON)
+    api_lastseen: Mapped[Optional[datetime]] = mapped_column(DATETIMEOFFSET, server_default=text("getdate()") )
 
