@@ -143,8 +143,11 @@ ALLOWED_COMMANDS={
     "logoutdirectoryusers":"API-based sign out of users inactive >= 90 days (param1=days)",
     "logoutstaleusers":"",
     "deleteoauthstaleusers":"options s=suspended only",
-    "deviceusers":"Google device users",
-    "get_googledevice": "Get Google Devices, insert into DB"
+    "deviceusers":"Purge inactive Google device users > 90 days",
+    "get_googledevice": "Get Google Devices, insert into DB",
+    "get_googledeviceusers": "Get Google DeviceUsers, insert into DB",
+        
+
     }
   
 ARGS, ARBITRARY_ARGS = init_argparse()
@@ -1522,6 +1525,20 @@ def main():
                                     cloud_cmdb_database_driver=CONFIG.get('CLOUD_CMDB_DATABASE_DRIVER',''),
                                 )
         gh.get_google_devices(sqlh=sqlh)
+    elif args_command == "get_googledeviceusers":
+            gh = lib_googlehandler.GoogleService(
+                            delegated_email=CONFIG.get('ADMIN_EMAIL',""),
+                            service_account_file=CONFIG.get('SERVICE_ACCOUNT_FILE',""),
+                            )
+            sqlh = lib_sqlhandler.SqlAService(
+                                        cloud_cmdb_database_name=CONFIG.get('CLOUD_CMDB_DATABASE_NAME',''), 
+                                        cloud_cmdb_database_host=CONFIG.get('CLOUD_CMDB_DATABASE_HOST',''),
+                                        cloud_cmdb_database_user=CONFIG.get('CLOUD_CMDB_DATABASE_USER',''),
+                                        cloud_cmdb_database_password=CONFIG.get('CLOUD_CMDB_DATABASE_PASSWORD',''),
+                                        cloud_cmdb_database_driver=CONFIG.get('CLOUD_CMDB_DATABASE_DRIVER',''),
+                                    )
+            gh.get_google_deviceusers(sqlh=sqlh)
+    
 
         
     elif args_command == "accountreset":

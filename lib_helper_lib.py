@@ -298,3 +298,32 @@ def print_troubleshooting_info(scriptlog: ScriptLog = None, showenv: bool = Fals
             scriptlog.print_log_file(f"{key}={value}",summary=True)
             
     scriptlog.print_log_file("=" * 50)
+
+def get_canonical_hostname(raw_hostname: str) -> str:
+    """
+    Converts a raw hostname into the internal canonical format.
+    Designed to be easily extended as new edge cases are discovered.
+    """
+    # 1. Handle empty or None values safely
+    if not raw_hostname:
+        return ""
+        
+    # Ensure it is a clean string just in case the API passes something unexpected
+    canonical = str(raw_hostname).strip()
+    
+    # ---------------------------------------------------------
+    # RULE 1: Strip domain suffixes (e.g., HOST.domain.domain -> HOST)
+    # ---------------------------------------------------------
+    if "." in canonical:
+        canonical = canonical.split(".")[0]
+        
+    # ---------------------------------------------------------
+    # RULE 2: [Add future rules here]
+    # ---------------------------------------------------------
+    # Example:
+    # if canonical.startswith("PREFIX-"):
+    #     canonical = canonical.replace("PREFIX-", "")
+        
+    return canonical
+
+

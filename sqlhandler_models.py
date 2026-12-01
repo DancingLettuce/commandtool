@@ -416,3 +416,20 @@ class GwGoogleDevice(Base):
     raw_json: Mapped[Optional[dict]] = mapped_column(JSON)
     api_lastseen: Mapped[Optional[datetime]] = mapped_column(DATETIMEOFFSET, server_default=text("getdate()") )
 
+class GwGoogleDeviceUser(Base):
+    __tablename__ = "gwa_googledeviceuser"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_on: Mapped[Optional[datetime]] = mapped_column(
+        DATETIMEOFFSET, server_default=text("getdate()")
+    )
+    name: Mapped[Optional[str]] = mapped_column(String(250), server_default="")
+    device_name: Mapped[Optional[str]] = mapped_column(String(250), server_default="")
+    user_email: Mapped[Optional[str]] = mapped_column(String(250), server_default="")
+    last_sync_time: Mapped[Optional[datetime]] = mapped_column( DATETIMEOFFSET, server_default=text("getdate()") ) 
+    first_sync_time: Mapped[Optional[datetime]] = mapped_column( DATETIMEOFFSET, server_default=text("getdate()") ) 
+    management_state: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    create_time: Mapped[Optional[str]] = mapped_column(String(100), server_default="")
+    
+    # Store the entire Google API dictionary here so you can extract anything in SQL!
+    raw_json: Mapped[Optional[dict]] = mapped_column(JSON)
+    api_lastseen: Mapped[Optional[datetime]] = mapped_column(DATETIMEOFFSET, server_default=text("getdate()") )

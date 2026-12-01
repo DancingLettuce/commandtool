@@ -229,7 +229,7 @@ class GoogleService():
         print(filter_query) 
         service = self.get_serviceaccount_service(api_servicename='cloudidentity', 
                                                         api_version='v1')
-        max_retries = 3  
+        max_retries = 8   
         total_devices = 0
         mostrecentsync = None
 
@@ -254,6 +254,7 @@ class GoogleService():
                         break  
                     except HttpError as e:
                         if e.resp.status in [503, 429, 500, 502, 504]:
+                            print(f"HTTP Error : {e.resp.status} - {e} sleeping")
                             retry_attempt += 1
                             time.sleep(2)
                         else:
@@ -262,6 +263,14 @@ class GoogleService():
                     except Exception as e:
                         print(f"Unknown Error : {e}")
                         return False
+                    if not response:
+                        print(f"No devices found -- response None. {response}")
+                        time.sleep(2)
+                        retry_attempt += 1
+                if not response:
+                    print(f"No devices found final -- response None. {response}")
+                    return False
+                     
                 devices = response.get('devices', [])
                 if not devices:
                     print("No device users found.")
@@ -274,6 +283,7 @@ class GoogleService():
                         'owner_type':device.get('ownerType'),
                         'model':device.get('model'),
                         'hostname':device.get('hostname'),  
+                        'calc_hostname':helperlib.get_canonical_hostname(device.get('hostname')), 
                         'device_id':device.get('deviceId'),
                         'device_type':device.get('deviceType'),  
                         'create_time':parse_gcp_timestamp(device.get('createTime')),
@@ -302,6 +312,97 @@ class GoogleService():
             items_bulkinsert = []
             print(f"Cleanup Inserted Total devices: {total_devices}")
         return False
+
+    def get_google_deviceusers(self, sqlh=None): 
+        sqlh.truncate_table('gwa_googledeviceuser')
+        current_time = datetime.now(timezone.utc)
+        one_week_ago = datetime.now() - timedelta(days=7)
+        # 3. Build the filter query
+        filter_query = f"sync:{one_week_ago.strftime('%Y-%m-%dT%H:%M:%S')}..{current_time.strftime('%Y-%m-%dT%H:%M:%S')}" 
+        print(filter_query) 
+        service = self.get_serviceaccount_service(api_servicename='cloudidentity', 
+                                                        api_version='v1')
+        max_retries = 8   
+        total_devices = 0
+        mostrecentsync = None
+
+        page_token = None
+        pages_in_chunk = 0 
+        page_count = 0  
+        retry_attempt = 0 
+        items_bulkinsert = []
+        with Session(sqlh.engine) as session:
+            while True:
+                page_count += 1
+                pages_in_chunk += 1
+                response = None
+                while retry_attempt < max_retries:
+                    try:
+                        #https://docs.cloud.google.com/identity/docs/reference/rest/v1/devices.deviceUsers
+                        response = service.devices().deviceUsers().list(
+                            parent='devices/-', 
+                            pageSize=500,  # deviceUsers API max is usually 20
+                            filter=filter_query,
+                            orderBy='last_sync_time',  # Ascending order (forward time)
+                            pageToken=page_token
+                        ).execute()
+                        break  
+                    except HttpError as e:
+                        if e.resp.status in [503, 429, 500, 502, 504]:
+                            print(f"HTTP Error : {e.resp.status} - {e} sleeping")
+                            retry_attempt += 1
+                            time.sleep(2)
+                        else:
+                            print(f"HTTP Error : {e.resp.status} - {e}")
+                            return False
+                    except Exception as e:
+                        print(f"Unknown Error : {e}")
+                        return False  
+                    if not response:
+                            print(f"No device users -- response None. {response}")
+                            time.sleep(2)
+                            retry_attempt += 1
+                if not response:
+                    print(f"No device users found final -- response None. {response}")
+                    return False 
+               
+                deviceusers = response.get('deviceUsers', [])
+                if not deviceusers:
+                    print("No device users found.")
+                for device in deviceusers:
+                    total_devices +=1
+                    items_bulkinsert.append({
+                        'name':device.get('name'),
+                        'user_email':device.get('userEmail'),
+                        'first_sync_time':parse_gcp_timestamp(device.get('firstSyncTime',None)) ,
+                        'last_sync_time':parse_gcp_timestamp(device.get('lastSyncTime',None)) ,
+                        'create_time':parse_gcp_timestamp(device.get('createTime',None)),
+                        'management_state':device.get('managementState'),
+                    }
+                    )
+                    if total_devices % 500  == 0:
+                        if items_bulkinsert:
+                            session.execute(insert(models.GwGoogleDeviceUser),
+                                            items_bulkinsert)
+                            session.commit()
+                            items_bulkinsert = []
+                            print(f"Inserted Total device users: {total_devices}")
+                    if total_devices % 100  == 0: 
+                        print(f"{device.get('lastSyncTime',None) }\n"  
+                                f"Total device users: {total_devices}\n"
+                                f"total pages = {page_count}\n"
+                                f"Filter {filter_query} ")   
+                page_token = response.get('nextPageToken')  
+                if not page_token:
+                    break
+        if items_bulkinsert:
+            session.execute(insert(models.GwGoogleDevice),
+                            items_bulkinsert)
+            session.commit()
+            items_bulkinsert = []
+            print(f"Cleanup Inserted Total devices: {total_devices}")
+        return False
+
 
     def upload_file_todrive(self,local_filename:str):
         print(f"Preparing Google Drive folder as {self.drive_owner_email}...")
