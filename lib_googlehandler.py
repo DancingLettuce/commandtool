@@ -243,6 +243,7 @@ class GoogleService():
                 page_count += 1
                 pages_in_chunk += 1
                 response = None
+                retry_attempt = 0 
                 while retry_attempt < max_retries:
                     try:
                         response = service.devices().list(
@@ -254,9 +255,9 @@ class GoogleService():
                         break  
                     except HttpError as e:
                         if e.resp.status in [503, 429, 500, 502, 504]:
-                            print(f"HTTP Error : {e.resp.status} - {e} sleeping")
+                            print(f"HTTP Error : {e.resp.status} - {e} sleeping retry_attempt {retry_attempt}")
                             retry_attempt += 1
-                            time.sleep(2)
+                            time.sleep(10)
                         else:
                             print(f"HTTP Error : {e.resp.status} - {e}")
                             return False
@@ -264,8 +265,8 @@ class GoogleService():
                         print(f"Unknown Error : {e}")
                         return False
                     if not response:
-                        print(f"No devices found -- response None. {response}")
-                        time.sleep(2)
+                        print(f"No devices found -- response None. {response} retry_attempt {retry_attempt}")
+                        time.sleep(10)
                         retry_attempt += 1
                 if not response:
                     print(f"No devices found final -- response None. {response}")
@@ -336,6 +337,7 @@ class GoogleService():
                 page_count += 1
                 pages_in_chunk += 1
                 response = None
+                retry_attempt = 0  
                 while retry_attempt < max_retries:
                     try:
                         #https://docs.cloud.google.com/identity/docs/reference/rest/v1/devices.deviceUsers
@@ -349,18 +351,18 @@ class GoogleService():
                         break  
                     except HttpError as e:
                         if e.resp.status in [503, 429, 500, 502, 504]:
-                            print(f"HTTP Error : {e.resp.status} - {e} sleeping")
+                            print(f"HTTP Error : {e.resp.status} - {e} sleeping retry_attempt {retry_attempt}")
                             retry_attempt += 1
-                            time.sleep(2)
+                            time.sleep(10)
                         else:
                             print(f"HTTP Error : {e.resp.status} - {e}")
                             return False
                     except Exception as e:
                         print(f"Unknown Error : {e}")
                         return False  
-                    if not response:
-                            print(f"No device users -- response None. {response}")
-                            time.sleep(2)
+                    if not response: 
+                            print(f"No device users -- response None. {response} retry_attempt {retry_attempt}")
+                            time.sleep(10)
                             retry_attempt += 1
                 if not response:
                     print(f"No device users found final -- response None. {response}")
