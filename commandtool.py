@@ -143,7 +143,7 @@ ALLOWED_COMMANDS={
     "logoutdirectoryusers":"API-based sign out of users inactive >= 90 days (param1=days)",
     "logoutstaleusers":"",
     "deleteoauthstaleusers":"options s=suspended only",
-    "deviceusers":"Purge inactive Google device users > 90 days",
+    "purgedeviceusers":"Purge inactive Google device users > 90 days",
     "get_googledevice": "Get Google Devices, insert into DB",
     "get_googledeviceusers": "Get Google DeviceUsers, insert into DB",
         
@@ -218,6 +218,26 @@ try:
 except Exception as e:
     import_lib_sqlhandler = False
     print(f"WARNING: Can not import lib_sqlhandler {e}")
+
+def get_interactive_list(default_interactive=None):
+    """Returns list of entries"""
+    interactive_list = []
+    if ARGS.uselocallist:
+        interactive_list = lib_localtest.locallist
+    else:    
+        if ARGS.interactive:
+            interactive_list = helperlib.get_multiline_input()
+        elif ARGS.param1:
+            interactive_list = ARGS.param1
+        else:
+            interactive_list = default_interactive
+    if isinstance(interactive_list, str):
+        # Split the string by newlines or commas, strip whitespace from each item,
+        # and filter out any empty entries that might result.
+        interactive_list = [item.strip() for item in interactive_list.replace(',', '\n').splitlines() if item.strip()]
+    if interactive_list:
+        interactive_list = set(interactive_list)
+    return interactive_list # Return as-is if it's already a list
 
 def upload_recent_file(folder_path: str,filetype: str='.mp3', days=7):
     file_to_copy= get_file(folder_path=folder_path, filetype=filetype, days=7)
@@ -365,14 +385,23 @@ def transcribe_mp3():
     except Exception as e:
         print(f"ERROR renaming {file_to_transcribe} to {new_filename} {e}")   
 
-def deviceusers():
-    
+def purgedeviceusers():
+    dulist = get_interactive_list()
+
     gh = lib_googlehandler.GoogleService(delegated_email=CONFIG.get('ADMIN_EMAIL',''), 
                 service_account_file=CONFIG.get('SERVICE_ACCOUNT_FILE',''),
         )
     svc = gh.get_serviceaccount_service(api_servicename='cloudidentity', 
                                                 api_version='v1')  
-    gh.list_device_user(service=svc) 
+    
+    if dulist:
+        n=0
+        for du in dulist:
+            n+=1 
+            print(f"{n}/{len(dulist)} {du}")
+            gh.delete_device_user(service=svc, name=du)
+    else:
+        gh.purge_device_user(service=svc) 
 
 def approve_deviceuser(delegated_email, service_account_file):
     gh = lib_googlehandler.GoogleService(
@@ -406,25 +435,6 @@ def delete_devices(delegated_email, service_account_file):
                                         device_name=device_name)
     print("done")
  
-def get_interactive_list(default_interactive=None):
-    """Returns list of entries"""
-    interactive_list = []
-    if ARGS.uselocallist:
-        interactive_list = lib_localtest.locallist
-    else:    
-        if ARGS.interactive:
-            interactive_list = helperlib.get_multiline_input()
-        elif ARGS.param1:
-            interactive_list = ARGS.param1
-        else:
-            interactive_list = default_interactive
-    if isinstance(interactive_list, str):
-        # Split the string by newlines or commas, strip whitespace from each item,
-        # and filter out any empty entries that might result.
-        interactive_list = [item.strip() for item in interactive_list.replace(',', '\n').splitlines() if item.strip()]
-    interactive_list = set(interactive_list)
-    return interactive_list # Return as-is if it's already a list
-
 def list_delegates(delegated_email, service_account_file):
     #account_emails = helperlib.get_multiline_input()
     account_emails = get_interactive_list(default_interactive=lib_localtest.delegateaccount)
@@ -687,7 +697,7 @@ def sync_all_directory_users(delegated_email, service_account_file):
     with connection.cursor() as cursor:
         cursor.execute(SQL)   
 
-    print(f"Sync complete! Total Users Processed: {total_processed}")
+    print(f"Table gwa_googleuser updated. Total Users Processed: {total_processed} ")
 
 def logout_directory_users(delegated_email, service_account_file, days_stale=30):
     """
@@ -1023,12 +1033,20 @@ def main():
     args_param2 = ARGS.param2
     current_user = getpass.getuser()
     do_sendmail = False
-    if args_command and args_command.startswith('*'):
+
+    
+
+    if args_command and (args_command.startswith('*') or args_command.endswith('*')):
+        args_commandfind = args_command.lower()
+        if args_commandfind.startswith('*'):
+            args_commandfind = args_commandfind[1:]
+        if args_commandfind.endswith('*'):
+            args_commandfind = args_commandfind[:-1]
         allowed_commands_str = '\n** '.join(
             f"{key} {value}" 
             for key, value in ALLOWED_COMMANDS.items()
-            if args_command[1:].lower() in key.lower())
-        print(f'Command filter on {args_command[1:]}')
+            if args_commandfind in key.lower())
+        print(f'Command filter on {args_commandfind}')
         print(f"** {allowed_commands_str}")
     elif args_command not in ALLOWED_COMMANDS.keys(): 
         allowed_commands_str = '\n** '.join(f"{key} {value}" for key, value in ALLOWED_COMMANDS.items())
@@ -1113,8 +1131,8 @@ def main():
         approve_deviceuser(
                 delegated_email=CONFIG['ADMIN_EMAIL'],
                 service_account_file=CONFIG['SERVICE_ACCOUNT_FILE'],)
-    elif args_command == 'deviceusers':
-        deviceusers()
+    elif args_command == 'purgedeviceusers':
+        purgedeviceusers()
 
     elif args_command == 'delete_device':
         delete_devices( 

@@ -296,8 +296,8 @@ class GoogleService():
                             session.execute(insert(models.GwGoogleDevice),
                                             items_bulkinsert)
                             session.commit()
+                            print(f"Inserted Total devices: {total_devices} bulk insert={len(items_bulkinsert)}")
                             items_bulkinsert = []
-                            print(f"Inserted Total devices: {total_devices}")
                     if total_devices % 500  == 0: 
                         print(f"{device.get('lastSyncTime',None) }\n"  
                                 f"Total devices: {total_devices}\n"
@@ -310,8 +310,9 @@ class GoogleService():
             session.execute(insert(models.GwGoogleDevice),
                             items_bulkinsert)
             session.commit()
+            print(f"Cleanup Inserted Total devices: {total_devices}  bulk insert={len(items_bulkinsert)}")
             items_bulkinsert = []
-            print(f"Cleanup Inserted Total devices: {total_devices}")
+        print(f"Devices written to gwa_googledevice")
         return False
 
     def get_google_deviceusers(self, sqlh=None): 
@@ -373,8 +374,10 @@ class GoogleService():
                     print("No device users found.")
                 for device in deviceusers:
                     total_devices +=1
+                    device_name = result = "/".join(device.get('name','//').split("/")[:2])
                     items_bulkinsert.append({
                         'name':device.get('name'),
+                        'device_name':device_name,
                         'user_email':device.get('userEmail'),
                         'first_sync_time':parse_gcp_timestamp(device.get('firstSyncTime',None)) ,
                         'last_sync_time':parse_gcp_timestamp(device.get('lastSyncTime',None)) ,
@@ -387,8 +390,9 @@ class GoogleService():
                             session.execute(insert(models.GwGoogleDeviceUser),
                                             items_bulkinsert)
                             session.commit()
+                            print(f"Inserted Total device users: {total_devices} items_bulkinsert = []")
                             items_bulkinsert = []
-                            print(f"Inserted Total device users: {total_devices}")
+
                     if total_devices % 100  == 0: 
                         print(f"{device.get('lastSyncTime',None) }\n"  
                                 f"Total device users: {total_devices}\n"
@@ -401,10 +405,10 @@ class GoogleService():
             session.execute(insert(models.GwGoogleDevice),
                             items_bulkinsert)
             session.commit()
+            print(f"Cleanup Inserted Total devices: {total_devices} items_bulkinsert = []")
             items_bulkinsert = []
-            print(f"Cleanup Inserted Total devices: {total_devices}")
+        print(f"Device Users written to gwa_googledeviceuser")
         return False
-
 
     def upload_file_todrive(self,local_filename:str):
         print(f"Preparing Google Drive folder as {self.drive_owner_email}...")
@@ -580,7 +584,7 @@ class GoogleService():
                 print(f"Unknown Error : {e}")
                 return False
       
-    def list_device_user(self, service):
+    def purge_device_user(self, service):
         max_retries = 3
         retry_attempt = 0
         page_token = None
@@ -588,9 +592,9 @@ class GoogleService():
         total_processed = 0
         past_date = date.today() - timedelta(days=28)
         days28 = past_date.strftime(r"%Y-%m-%d")
-        past_date = date.today() - timedelta(days=90)
-        days90 = past_date.strftime(r"%Y-%m-%d")
-        filter_query = past_date.strftime(r"sync:..%Y-%m-%dT00:00:00")
+        past_date = datetime.now(timezone.utc) - timedelta(days=90)
+        days90 = past_date.strftime(r"%Y-%m-%dT%H:%M:%SZ") 
+        filter_query = past_date.strftime(r"sync:..%Y-%m-%dT%H:%M:%S")
         #f"sync:..2026-07-01T00:00:00"
          # 4. Pagination Loop  
         total_deviceusers = 0
@@ -604,6 +608,7 @@ class GoogleService():
             page_count += 1
             pages_in_chunk += 1
             response = None
+            retry_attempt = 0
             while retry_attempt < max_retries:
                 try:
                     response = service.devices().deviceUsers().list(
@@ -617,9 +622,10 @@ class GoogleService():
                 except HttpError as e:
                     if e.resp.status in [503, 429, 500, 502, 504]:
                         retry_attempt += 1
+                        print(f"HTTP Error Sleep: {e.resp.status} - {e} retry {retry_attempt}")
                         time.sleep(2)
                     else:
-                        print(f"HTTP Error : {e.resp.status} - {e}")
+                        print(f"HTTP Error : {e.resp.status} - {e} retry {retry_attempt}")
                         return False
                 except Exception as e:
                     print(f"Unknown Error : {e}")
@@ -628,20 +634,22 @@ class GoogleService():
             if not deviceusers:
                 print("No device users found.")
             for deviceuser in deviceusers:
-                total_deviceusers +=1
+                total_deviceusers +=1 
+                h, m, s = helperlib.time_difference(days90, deviceuser.get('lastSyncTime',''))
+                 
                 if deviceuser.get('lastSyncTime',None) is None:
                     total_nosyncdate +=1
                     if deviceuser.get('firstSyncTime','') < days28:
-                        total_deleted +=1
+                        total_deleted +=1 
                         self.delete_device_user(service, deviceuser.get('name'))
-                        print(f"**{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }]")
+                        print(f"**{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }] {h}h{m}m{s}s" )
                     else:
                         print(f"OK{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }]")
                 else:
                     if deviceuser.get('lastSyncTime','') < days90:
                         total_deleted +=1
-                        self.delete_device_user(service, deviceuser.get('name'))
-                        print(f"**{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }]")
+                        self.delete_device_user(service, deviceuser.get('name')) 
+                        print(f"**{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime')[:10] }]  {h}h{m}m{s}s")
                     else:
                         print(f"!!WARNING!!{total_deviceusers}/{page_count} {deviceuser.get('userEmail',None)} {deviceuser.get('lastSyncTime') }  [{deviceuser.get('firstSyncTime') }]")
                 if total_deviceusers % 20 == 0:
@@ -963,7 +971,6 @@ class GoogleService():
                     except Exception as e:
                         print(f"  - Error removing from {group_email}: {e}")
 
-        
     def deprovision_user(self, account_email: str):
         """
         Deprovisions a user by removing them from all groups, 
@@ -1732,7 +1739,6 @@ class GoogleService():
         sqlh.execute_sql(merge_sql)
         print("Load balancer information merged successfully.")
 
-        
     def list_all_organizations(self, sqlh:lib_sqlhandler.SqlAService = None):
         """
         Lists all accessible GCP Organizations.

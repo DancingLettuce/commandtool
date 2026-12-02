@@ -326,4 +326,25 @@ def get_canonical_hostname(raw_hostname: str) -> str:
         
     return canonical
 
+def time_difference(date_str1: str, date_str2: str) -> tuple[int, int, float]:
+    try:
+        dt1 = dt_datetime.fromisoformat(date_str1)
+        dt2 = dt_datetime.fromisoformat(date_str2)
+    except:
+        return 0,0,0 
 
+    # Use abs() so the order of the two dates doesn't matter
+    total_seconds = abs((dt2 - dt1).total_seconds())
+
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+
+    return int(hours), int(minutes), round(seconds, 3)
+    """
+    # Example usage
+    d1 = "2026-09-03T00:28:23.131"
+    d2 = "2026-09-04T02:30:45.500"
+
+    h, m, s = time_difference(d1, d2)
+    print(f"{h}h {m}m {s}s")  # Output: 26h 2m 22.369s
+    """
